@@ -5,9 +5,9 @@
 package caddydnspodcn
 
 import (
-	"dnspodcn"
 	"github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/caddyconfig/caddyfile"
+	"github.com/mmhk/dnspodcn"
 )
 
 var (
@@ -39,11 +39,10 @@ func (m *Module) CaddyModule() caddy.ModuleInfo {
 
 // UnmarshalCaddyfile sets up the DNS provider from Caddyfile tokens. Syntax:
 //
-// dnspodcn [<app_id> <app_token>] {
-//     app_id <app_id>
-//     app_token <app_token>
-// }
-//
+//	dnspodcn [<app_id> <app_token>] {
+//	    app_id <app_id>
+//	    app_token <app_token>
+//	}
 func (m *Module) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
 	repl := caddy.NewReplacer()
 	for d.Next() {
