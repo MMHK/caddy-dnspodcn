@@ -1,56 +1,150 @@
 # Caddy2 DNSPod.cn DNS Provider Module
-[![Build Status](https://img.shields.io/travis/clevergo/caddy-dnspodcn?style=flat-square)](https://travis-ci.org/clevergo/caddy-dnspodcn)
-[![Coverage Status](https://img.shields.io/coveralls/github/clevergo/caddy-dnspodcn?style=flat-square)](https://coveralls.io/github/clevergo/caddy-dnspodcn)
-[![Go.Dev reference](https://img.shields.io/badge/go.dev-reference-blue?logo=go&logoColor=white&style=flat-square)](https://pkg.go.dev/clevergo.tech/caddy-dnspodcn?tab=doc)
-[![Go Report Card](https://goreportcard.com/badge/github.com/clevergo/caddy-dnspodcn?style=flat-square)](https://goreportcard.com/report/github.com/clevergo/caddy-dnspodcn)
-[![Release](https://img.shields.io/github/release/clevergo/caddy-dnspodcn.svg?style=flat-square)](https://github.com/clevergo/caddy-dnspodcn/releases)
-[![Downloads](https://img.shields.io/endpoint?url=https://pkg.clevergo.tech/api/badges/downloads/total/clevergo.tech/caddy-dnspodcn?style=flat-square)](https://pkg.clevergo.tech/clevergo.tech/caddy-dnspodcn)
-[![Chat](https://img.shields.io/badge/chat-telegram-blue?style=flat-square)](https://t.me/clevergotech)
-[![Community](https://img.shields.io/badge/community-forum-blue?style=flat-square&color=orange)](https://forum.clevergo.tech)
 
+[![Build Status](https://img.shields.io/travis/mmhk/caddy-dnspodcn?style=flat-square)](https://travis-ci.org/mmhk/caddy-dnspodcn)
+[![Go.Dev reference](https://img.shields.io/badge/go.dev-reference-blue?logo=go&logoColor=white&style=flat-square)](https://pkg.go.dev/github.com/mmhk/caddy-dnspodcn)
+[![Go Report Card](https://goreportcard.com/badge/github.com/mmhk/caddy-dnspodcn?style=flat-square)](https://goreportcard.com/report/github.com/mmhk/caddy-dnspodcn)
+[![Release](https://img.shields.io/github/release/mmhk/caddy-dnspodcn.svg?style=flat-square)](https://github.com/mmhk/caddy-dnspodcn/releases)
 
-## Usage
+Caddy DNS provider module for DNSPod (基于腾讯云 DNSPod API 3.0)。
 
-Install [xcaddy](https://github.com/caddyserver/xcaddy)
+## 功能特点
 
-```
-$ go get -u github.com/caddyserver/xcaddy/cmd/xcaddy
-```
+- 支持 Let's Encrypt / ZeroSSL ACME DNS-01 挑战
+- 使用腾讯云 CAM 密钥 (SECRET_ID / SECRET_KEY) 进行认证
+- 支持全局 `acme_dns` 配置，所有站点自动使用 DNS 挑战
+- 自动清理 ACME 挑战记录，避免残留
 
-Rebuild caddy with `dnspodcn` module
+## 安装
+
+安装 [xcaddy](https://github.com/caddyserver/xcaddy)
 
 ```shell
-$ xcaddy build --with github.com/mmhk/caddy-dnspodcn
+go get -u github.com/caddyserver/xcaddy/cmd/xcaddy
 ```
 
-## Configuration
+使用 `dnspodcn` 模块重新编译 Caddy
 
-`Caddyfile` example:
-
+```shell
+xcaddy build --with github.com/mmhk/caddy-dnspodcn
 ```
+
+## 配置
+
+### 认证方式
+
+本模块使用腾讯云访问密钥进行认证，需要在 [腾讯云控制台](https://console.cloud.tencent.com/cam/capi) 获取：
+
+- `SECRET_ID`: 访问密钥 ID
+- `SECRET_KEY`: 访问密钥 Secret
+
+### Caddyfile 配置
+
+**单站点配置：**
+
+```caddy
 tls {
-  dns dnspodcn APP_ID APP_TOKEN
+  dns dnspodcn {
+    secret_id {env.DNSPOD_SECRET_ID}
+    secret_key {env.DNSPOD_SECRET_KEY}
+  }
 }
 ```
 
-`json` example:
+**全局配置（所有站点使用 DNS 挑战）：**
 
+```caddy
+{
+  acme_dns dnspodcn {
+    secret_id {env.DNSPOD_SECRET_ID}
+    secret_key {env.DNSPOD_SECRET_KEY}
+  }
+}
 ```
+
+**快捷配置（位置参数）：**
+
+```caddy
+tls {
+  dns dnspodcn {env.DNSPOD_SECRET_ID} {env.DNSPOD_SECRET_KEY}
+}
+```
+
+### JSON 配置
+
+```json
 {
   "module": "acme",
   "challenges": {
     "dns": {
       "provider": {
-        "Language": "en",
-        "BaseURL": "https://dnsapi.cn",
         "name": "dnspodcn",
-        "AppID": "APP_ID",
-        "AppToken": "APP_TOKEN"
+        "secret_id": "YOUR_SECRET_ID",
+        "secret_key": "YOUR_SECRET_KEY"
       }
     }
   }
 }
 ```
 
-- `APP_ID`: API ID.
-- `APP_TOKEN`: API TOKEN.
+### 配置参数
+
+| 参数 | 说明 |
+|------|------|
+| `secret_id` | 腾讯云访问密钥 ID |
+| `secret_key` | 腾讯云访问密钥 Secret |
+
+## 环境变量
+
+可以通过环境变量配置认证信息：
+
+```caddy
+tls {
+  dns dnspodcn {
+    secret_id {env.DNSPOD_SECRET_ID}
+    secret_key {env.DNSPOD_SECRET_KEY}
+  }
+}
+```
+
+设置环境变量：
+
+```shell
+export DNSPOD_SECRET_ID="your_secret_id"
+export DNSPOD_SECRET_KEY="your_secret_key"
+```
+
+## 进阶配置
+
+### 调整 DNS 传播超时时间
+
+默认 DNS 传播可能需要一些时间，可以调整超时：
+
+```caddy
+tls {
+  dns dnspodcn {env.DNSPOD_SECRET_ID} {env.DNSPOD_SECRET_KEY}
+  propagation_timeout 5m
+}
+```
+
+### 调试模式
+
+开启调试日志查看详细信息：
+
+```caddy
+{
+  debug
+}
+
+your-domain.com {
+  tls {
+    dns dnspodcn {env.DNSPOD_SECRET_ID} {env.DNSPOD_SECRET_KEY}
+  }
+}
+```
+
+## 相关链接
+
+- [腾讯云 DNSPod API 文档](https://cloud.tencent.com/document/api/1427/56194)
+- [腾讯云 CAM 密钥管理](https://console.cloud.tencent.com/cam/capi)
+- [Caddy DNS 插件列表](https://caddyserver.com/docs/modules/dns.providers)
+- [libdns](https://github.com/libdns/libdns)
