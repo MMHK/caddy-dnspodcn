@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/caddyserver/caddy/v2 v2.11.9
 	github.com/libdns/libdns v1.1.1
-	github.com/mmhk/dnspodcn v0.0.0
+	github.com/mmhk/dnspodcn v1.2.0
 )
 
 require (
@@ -36,5 +36,3 @@ require (
 	golang.org/x/time v0.16.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 )
-
-replace github.com/mmhk/dnspodcn => ../dnspodcn
