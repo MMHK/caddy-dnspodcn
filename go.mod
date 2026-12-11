@@ -7,7 +7,7 @@ toolchain go1.23.9
 require (
 	github.com/caddyserver/caddy/v2 v2.8.4
 	github.com/libdns/libdns v0.2.2
-	github.com/mmhk/dnspodcn v0.0.0-20260213042824-7617c8b9a426
+	github.com/mmhk/dnspodcn v1.1.0
 )
 
 require (

@@ -7,6 +7,17 @@
 
 Caddy DNS provider module for DNSPod (基于腾讯云 DNSPod API 3.0)。
 
+> **Legacy 版本線（v1.1.0）**：此分支使用 Caddy `v2.8.4` / libdns `v0.2.2`，只適用於 Caddy `v2.8.x`–`v2.9.x`。
+> Caddy `v2.10+` 請使用 `v1.2.0+`（libdns v1）。
+
+## 版本支援
+
+- Caddy `v2.8.0` – `v2.9.1`
+- Caddy `v2.10.0+`：不支援（libdns v1 會造成編譯失敗）
+- libdns `v0.2.2`
+- `github.com/mmhk/dnspodcn` `v1.1.0`
+- 建議只使用 Caddyfile 設定；舊版 JSON provisioning 不保證可用
+
 ## 功能特点
 
 - 支持 Let's Encrypt / ZeroSSL ACME DNS-01 挑战
@@ -22,10 +33,10 @@ Caddy DNS provider module for DNSPod (基于腾讯云 DNSPod API 3.0)。
 go get -u github.com/caddyserver/xcaddy/cmd/xcaddy
 ```
 
-使用 `dnspodcn` 模块重新编译 Caddy
+使用 `dnspodcn` 模块重新编译 Caddy（Legacy 請指定 `v1.1.0`）
 
 ```shell
-xcaddy build --with github.com/mmhk/caddy-dnspodcn
+xcaddy build v2.9.1 --with github.com/mmhk/caddy-dnspodcn@v1.1.0
 ```
 
 ## 配置
