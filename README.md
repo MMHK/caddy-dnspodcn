@@ -18,6 +18,19 @@ Caddy DNS provider module for DNSPod (基于腾讯云 DNSPod API 3.0)。
 > Caddy `v2.10.1` 在 Docker 驗證中會於 provisioning 階段 panic（Caddy 自身的 cleanup 問題），請使用 `v2.10.2+`。
 > Caddy `v2.9.x` 及更早使用 libdns v0，與本模組不相容。
 
+### 版本線
+
+| Tag | Caddy | libdns | 用途 |
+|---|---|---|---|
+| `v1.1.0` | `v2.8.0`–`v2.9.1` | v0.2.2 | Legacy 舊 Caddy |
+| `v1.2.0` | `v2.10.2`–`v2.11.9` | v1.1.1 | 新 Caddy（建議） |
+
+Legacy 版本使用方式：
+
+```shell
+xcaddy build v2.9.1 --with github.com/mmhk/caddy-dnspodcn@v1.1.0
+```
+
 ## 功能特点
 
 - 支持 Let's Encrypt / ZeroSSL ACME DNS-01 挑战
