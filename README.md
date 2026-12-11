@@ -7,6 +7,16 @@
 
 Caddy DNS provider module for DNSPod (基于腾讯云 DNSPod API 3.0)。
 
+## 版本支援
+
+- Caddy `v2.10.1` – `v2.11.9`（建議 `v2.11.9`）
+- libdns `v1.1.1`
+- `github.com/mmhk/dnspodcn` `v1.2.0+`
+- Go `1.26.0+`（Caddy `v2.11.5+` 的要求）
+
+> Caddy `v2.10.0` 內建 libdns `v1.0.0-beta.1`，雖可編譯但不建議使用。
+> Caddy `v2.9.x` 及更早使用 libdns v0，與本模組不相容。
+
 ## 功能特点
 
 - 支持 Let's Encrypt / ZeroSSL ACME DNS-01 挑战
@@ -14,18 +24,22 @@ Caddy DNS provider module for DNSPod (基于腾讯云 DNSPod API 3.0)。
 - 支持全局 `acme_dns` 配置，所有站点自动使用 DNS 挑战
 - 自动清理 ACME 挑战记录，避免残留
 
+## 記錄線路限制
+
+本模組只管理 DNSPod 的默認線路（`默认`）。`GetRecords` 不會回傳 ISP 分線路記錄，`SetRecords` / `DeleteRecords` 也不會修改它們。若你的 zone 使用了自訂線路，請避免同時用本模組管理同一組 `(name, type)` 記錄。
+
 ## 安装
 
 安装 [xcaddy](https://github.com/caddyserver/xcaddy)
 
 ```shell
-go get -u github.com/caddyserver/xcaddy/cmd/xcaddy
+go install github.com/caddyserver/xcaddy/cmd/xcaddy@latest
 ```
 
 使用 `dnspodcn` 模块重新编译 Caddy
 
 ```shell
-xcaddy build --with github.com/mmhk/caddy-dnspodcn
+xcaddy build v2.11.9 --with github.com/mmhk/caddy-dnspodcn
 ```
 
 ## 配置
@@ -73,13 +87,27 @@ tls {
 
 ```json
 {
-  "module": "acme",
-  "challenges": {
-    "dns": {
-      "provider": {
-        "name": "dnspodcn",
-        "secret_id": "YOUR_SECRET_ID",
-        "secret_key": "YOUR_SECRET_KEY"
+  "apps": {
+    "tls": {
+      "automation": {
+        "policies": [
+          {
+            "issuers": [
+              {
+                "module": "acme",
+                "challenges": {
+                  "dns": {
+                    "provider": {
+                      "name": "dnspodcn",
+                      "secret_id": "YOUR_SECRET_ID",
+                      "secret_key": "YOUR_SECRET_KEY"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
       }
     }
   }

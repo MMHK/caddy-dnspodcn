@@ -6,7 +6,7 @@ package caddydnspodcn
 
 import (
 	"context"
-	"strconv"
+	"fmt"
 	"strings"
 
 	"github.com/caddyserver/caddy/v2"
@@ -15,61 +15,26 @@ import (
 	"github.com/mmhk/dnspodcn"
 )
 
-// formatDomain removes the dot suffix of a domain.
-func formatDomain(domain string) string {
-	if domain[len(domain)-1] == '.' {
-		return domain[:len(domain)-1]
-	}
-	return domain
-}
-
 // Interface guards
 var (
 	_ caddyfile.Unmarshaler = (*Module)(nil)
 	_ caddy.Provisioner     = (*Module)(nil)
+	_ libdns.RecordGetter   = (*Module)(nil)
+	_ libdns.RecordAppender = (*Module)(nil)
+	_ libdns.RecordSetter   = (*Module)(nil)
+	_ libdns.RecordDeleter  = (*Module)(nil)
 )
 
 func init() {
 	caddy.RegisterModule(&Module{})
 }
 
-// Module wraps dnspodcn.Provider.
+// Module is a Caddy DNS provider module backed by dnspodcn.
 type Module struct {
-	*dnspodcn.Provider
-}
+	SecretID  string `json:"secret_id,omitempty"`
+	SecretKey string `json:"secret_key,omitempty"`
 
-// deleteAllRecords deletes all records matching the given name and type.
-// This is used to clean up all _acme-challenge records, even if there are multiple.
-func (m *Module) deleteAllRecords(ctx context.Context, zone string, rec libdns.Record) error {
-	// Query all records with the same name and type
-	records, err := m.Provider.GetRecords(ctx, zone)
-	if err != nil {
-		return err
-	}
-
-	// Find matching records
-	var toDelete []libdns.Record
-	for _, r := range records {
-		if r.Name == rec.Name && r.Type == rec.Type {
-			toDelete = append(toDelete, r)
-		}
-	}
-
-	if len(toDelete) == 0 {
-		return nil // No records to delete
-	}
-
-	// Delete each matching record directly using the underlying Client
-	domain := formatDomain(zone)
-	for _, r := range toDelete {
-		recordId, _ := strconv.Atoi(r.ID)
-		req := dnspodcn.NewDeleteRecordRequest(domain, recordId)
-		_, err := m.Provider.Client.DeleteRecord(ctx, req)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
+	provider *dnspodcn.Provider
 }
 
 // CaddyModule returns the Caddy module information.
@@ -77,59 +42,115 @@ func (m *Module) CaddyModule() caddy.ModuleInfo {
 	return caddy.ModuleInfo{
 		ID: "dns.providers.dnspodcn",
 		New: func() caddy.Module {
-			return &Module{new(dnspodcn.Provider)}
+			return new(Module)
 		},
 	}
 }
 
-// Provision sets up the module. Implements caddy.Provisioner.
+// Provision sets up the module. It expands placeholders and creates the
+// underlying DNSPod provider.
 func (m *Module) Provision(ctx caddy.Context) error {
 	repl := caddy.NewReplacer()
-	m.Provider.Client.SecretId = repl.ReplaceAll(m.Provider.Client.SecretId, "")
-	m.Provider.Client.SecretKey = repl.ReplaceAll(m.Provider.Client.SecretKey, "")
+	m.SecretID = repl.ReplaceAll(m.SecretID, "")
+	m.SecretKey = repl.ReplaceAll(m.SecretKey, "")
+
+	if m.SecretID == "" || m.SecretKey == "" {
+		return fmt.Errorf("missing Secret ID or Secret Key")
+	}
+
+	client := dnspodcn.NewClient(m.SecretID, m.SecretKey)
+	m.provider = &dnspodcn.Provider{Client: client}
 	return nil
 }
 
-// DeleteRecords deletes the given records from the zone.
-// This override ensures that all _acme-challenge records are cleaned up,
-// even if there are multiple records with the same name.
-func (m *Module) DeleteRecords(ctx context.Context, zone string, recs []libdns.Record) ([]libdns.Record, error) {
+func (m *Module) getProvider() (*dnspodcn.Provider, error) {
+	if m.provider == nil {
+		return nil, fmt.Errorf("dnspodcn provider is not provisioned")
+	}
+	return m.provider, nil
+}
+
+// deleteAllRecords deletes every default-line record matching the name and
+// type of rec. This is used to clean up duplicate _acme-challenge records.
+func (m *Module) deleteAllRecords(ctx context.Context, zone string, rec libdns.Record) ([]libdns.Record, error) {
+	provider, err := m.getProvider()
+	if err != nil {
+		return nil, err
+	}
+	rr := rec.RR()
+	return provider.DeleteRecords(ctx, zone, []libdns.Record{
+		libdns.RR{Name: rr.Name, Type: rr.Type},
+	})
+}
+
+// GetRecords returns the records in the zone.
+func (m *Module) GetRecords(ctx context.Context, zone string) ([]libdns.Record, error) {
+	provider, err := m.getProvider()
+	if err != nil {
+		return nil, err
+	}
+	return provider.GetRecords(ctx, zone)
+}
+
+// AppendRecords creates the requested records. For ACME challenge records, it
+// first removes any existing records with the same name and type.
+func (m *Module) AppendRecords(ctx context.Context, zone string, recs []libdns.Record) ([]libdns.Record, error) {
+	provider, err := m.getProvider()
+	if err != nil {
+		return nil, err
+	}
+
 	var result []libdns.Record
 	for _, rec := range recs {
-		// For ACME challenge records, ensure we delete all matching records
-		if strings.HasPrefix(rec.Name, "_acme-challenge") {
-			if err := m.deleteAllRecords(ctx, zone, rec); err != nil {
-				return nil, err
-			}
-			result = append(result, rec)
-		} else {
-			// For non-ACME records, use the default behavior
-			deleted, err := m.Provider.DeleteRecords(ctx, zone, []libdns.Record{rec})
-			if err != nil {
-				return nil, err
-			}
-			result = append(result, deleted...)
+		rr := rec.RR()
+		if strings.HasPrefix(rr.Name, "_acme-challenge") {
+			_, _ = m.deleteAllRecords(ctx, zone, rec) // Best effort cleanup.
 		}
+
+		created, err := provider.AppendRecords(ctx, zone, []libdns.Record{rec})
+		if err != nil {
+			return result, err
+		}
+		result = append(result, created...)
 	}
 	return result, nil
 }
 
-// AppendRecords creates the requested records in the given zone.
-// For ACME challenge records, we first clean up any existing records
-// to avoid duplicates.
-func (m *Module) AppendRecords(ctx context.Context, zone string, recs []libdns.Record) ([]libdns.Record, error) {
+// SetRecords updates the records in the zone. For each (name, type) pair, the
+// input records replace the existing RRset on the default line.
+func (m *Module) SetRecords(ctx context.Context, zone string, recs []libdns.Record) ([]libdns.Record, error) {
+	provider, err := m.getProvider()
+	if err != nil {
+		return nil, err
+	}
+	return provider.SetRecords(ctx, zone, recs)
+}
+
+// DeleteRecords deletes the given records. For ACME challenge records, all
+// matching records are removed so stale duplicates do not accumulate.
+func (m *Module) DeleteRecords(ctx context.Context, zone string, recs []libdns.Record) ([]libdns.Record, error) {
+	provider, err := m.getProvider()
+	if err != nil {
+		return nil, err
+	}
+
 	var result []libdns.Record
 	for _, rec := range recs {
-		// For ACME challenge records, clean up existing records first
-		if strings.HasPrefix(rec.Name, "_acme-challenge") {
-			_ = m.deleteAllRecords(ctx, zone, rec) // Ignore error, best effort cleanup
+		rr := rec.RR()
+		if strings.HasPrefix(rr.Name, "_acme-challenge") {
+			deleted, err := m.deleteAllRecords(ctx, zone, rec)
+			if err != nil {
+				return result, err
+			}
+			result = append(result, deleted...)
+			continue
 		}
 
-		created, err := m.Provider.AppendRecords(ctx, zone, []libdns.Record{rec})
+		deleted, err := provider.DeleteRecords(ctx, zone, []libdns.Record{rec})
 		if err != nil {
-			return nil, err
+			return result, err
 		}
-		result = append(result, created...)
+		result = append(result, deleted...)
 	}
 	return result, nil
 }
@@ -141,17 +162,12 @@ func (m *Module) AppendRecords(ctx context.Context, zone string, recs []libdns.R
 //	    secret_key <secret_key>
 //	}
 func (m *Module) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
-	// Ensure Client is initialized
-	if m.Provider.Client == nil {
-		m.Provider.Client = &dnspodcn.Client{}
-	}
-
 	for d.Next() {
 		if d.NextArg() {
-			m.Provider.Client.SecretId = d.Val()
+			m.SecretID = d.Val()
 		}
 		if d.NextArg() {
-			m.Provider.Client.SecretKey = d.Val()
+			m.SecretKey = d.Val()
 		}
 		if d.NextArg() {
 			return d.ArgErr()
@@ -159,21 +175,21 @@ func (m *Module) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
 		for nesting := d.Nesting(); d.NextBlock(nesting); {
 			switch d.Val() {
 			case "secret_id":
-				if m.Provider.Client.SecretId != "" {
+				if m.SecretID != "" {
 					return d.Err("Secret ID already set")
 				}
 				if d.NextArg() {
-					m.Provider.Client.SecretId = d.Val()
+					m.SecretID = d.Val()
 				}
 				if d.NextArg() {
 					return d.ArgErr()
 				}
 			case "secret_key":
-				if m.Provider.Client.SecretKey != "" {
+				if m.SecretKey != "" {
 					return d.Err("Secret key already set")
 				}
 				if d.NextArg() {
-					m.Provider.Client.SecretKey = d.Val()
+					m.SecretKey = d.Val()
 				}
 				if d.NextArg() {
 					return d.ArgErr()
@@ -183,7 +199,7 @@ func (m *Module) UnmarshalCaddyfile(d *caddyfile.Dispenser) error {
 			}
 		}
 	}
-	if m.Provider.Client.SecretId == "" || m.Provider.Client.SecretKey == "" {
+	if m.SecretID == "" || m.SecretKey == "" {
 		return d.Err("missing Secret ID or Secret Key")
 	}
 	return nil

@@ -10,7 +10,6 @@ import (
 
 	caddy "github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/caddyconfig/caddyfile"
-	"github.com/mmhk/dnspodcn"
 )
 
 func TestUnmarshalCaddyFileExtractsCredentials(t *testing.T) {
@@ -48,18 +47,18 @@ secret_key secret_key_xxx
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			dispenser := caddyfile.NewTestDispenser(tc.input)
-			m := &Module{Provider: &dnspodcn.Provider{Client: &dnspodcn.Client{}}}
+			m := &Module{}
 			err := m.UnmarshalCaddyfile(dispenser)
 			if err != nil {
 				t.Errorf("UnmarshalCaddyfile failed with %v", err)
 				return
 			}
 
-			if tc.wantID != m.Provider.Client.SecretId {
-				t.Errorf("Expected SecretId to be '%s' but got '%s'", tc.wantID, m.Provider.Client.SecretId)
+			if tc.wantID != m.SecretID {
+				t.Errorf("Expected SecretId to be '%s' but got '%s'", tc.wantID, m.SecretID)
 			}
-			if tc.wantKey != m.Provider.Client.SecretKey {
-				t.Errorf("Expected SecretKey to be '%s' but got '%s'", tc.wantKey, m.Provider.Client.SecretKey)
+			if tc.wantKey != m.SecretKey {
+				t.Errorf("Expected SecretKey to be '%s' but got '%s'", tc.wantKey, m.SecretKey)
 			}
 		})
 	}
@@ -96,7 +95,7 @@ func TestUnmarshalCaddyFileReportsErrorConditions(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			dispenser := caddyfile.NewTestDispenser(tc.input)
-			m := &Module{Provider: &dnspodcn.Provider{Client: &dnspodcn.Client{}}}
+			m := &Module{}
 			err := m.UnmarshalCaddyfile(dispenser)
 			if err == nil {
 				t.Errorf("expected error containing '%s' but got nil", tc.expectedError)
@@ -110,39 +109,32 @@ func TestUnmarshalCaddyFileReportsErrorConditions(t *testing.T) {
 }
 
 func TestProvisionReplacesPlaceholders(t *testing.T) {
-	m := &Module{Provider: &dnspodcn.Provider{Client: &dnspodcn.Client{}}}
-	m.Provider.Client.SecretId = "{env.SECRET_ID}"
-	m.Provider.Client.SecretKey = "{env.SECRET_KEY}"
+	t.Setenv("DNSPOD_TEST_SECRET_ID", "secret-id")
+	t.Setenv("DNSPOD_TEST_SECRET_KEY", "secret-key")
 
-	err := m.Provision(caddy.Context{})
-	if err != nil {
-		t.Errorf("Provision failed with %v", err)
+	m := &Module{
+		SecretID:  "{env.DNSPOD_TEST_SECRET_ID}",
+		SecretKey: "{env.DNSPOD_TEST_SECRET_KEY}",
 	}
 
-	if m.Provider.Client.SecretId != "" {
-		t.Errorf("expected SecretId to be empty after provision, got '%s'", m.Provider.Client.SecretId)
+	if err := m.Provision(caddy.Context{}); err != nil {
+		t.Fatalf("Provision failed with %v", err)
 	}
-	if m.Provider.Client.SecretKey != "" {
-		t.Errorf("expected SecretKey to be empty after provision, got '%s'", m.Provider.Client.SecretKey)
+	if m.SecretID != "secret-id" {
+		t.Errorf("expected SecretID to be 'secret-id', got '%s'", m.SecretID)
+	}
+	if m.SecretKey != "secret-key" {
+		t.Errorf("expected SecretKey to be 'secret-key', got '%s'", m.SecretKey)
+	}
+	if m.provider == nil {
+		t.Fatal("expected provider to be initialized")
 	}
 }
 
-func TestFormatDomain(t *testing.T) {
-	tests := []struct {
-		input    string
-		expected string
-	}{
-		{"example.com.", "example.com"},
-		{"example.com", "example.com"},
-		{"sub.example.com.", "sub.example.com"},
-		{"sub.example.com", "sub.example.com"},
-	}
-
-	for _, tc := range tests {
-		result := formatDomain(tc.input)
-		if result != tc.expected {
-			t.Errorf("formatDomain(%q) = %q, want %q", tc.input, result, tc.expected)
-		}
+func TestProvisionRequiresCredentials(t *testing.T) {
+	m := &Module{}
+	if err := m.Provision(caddy.Context{}); err == nil {
+		t.Fatal("expected Provision to fail without credentials")
 	}
 }
 
